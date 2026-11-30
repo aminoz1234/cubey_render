@@ -1,0 +1,42 @@
+name: Render 10 sodas Short (Remotion)
+on: [push, workflow_dispatch]
+jobs:
+  pieces:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        piece: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npx remotion browser ensure
+      - name: Render piece
+        run: |
+          S=$(( ${{ matrix.piece }} * 40 )); E=$(( S + 39 )); [ $E -gt 1100 ] && E=1100
+          N=$(printf '%05d' $S)
+          for t in 1 2 3; do
+            npx remotion render src/index.ts Soda out/p$N.mp4 --frames=$S-$E --crf=16 --concurrency=2 --muted --timeout=600000 && break
+          done
+          test -f out/p$N.mp4
+      - uses: actions/upload-artifact@v4
+        with: { name: 'piece-${{ matrix.piece }}', path: out/*.mp4, retention-days: 3 }
+  join:
+    needs: [pieces]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: public/soda/mix.wav, sparse-checkout-cone-mode: false }
+      - uses: actions/download-artifact@v4
+        with: { path: dl, merge-multiple: true }
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          cd dl && ls -la
+          for f in $(ls p*.mp4 | sort); do echo "file '$f'"; done > list.txt
+          ffmpeg -y -f concat -safe 0 -i list.txt -i ../public/soda/mix.wav -map 0:v -map 1:a -c:v copy -c:a aac -b:a 256k -shortest -movflags +faststart ../cubey-10-sodas.mp4
+      - uses: actions/upload-artifact@v4
+        with: { name: cubey-10-sodas, path: cubey-10-sodas.mp4, retention-days: 7, compression-level: 0 }
